@@ -236,3 +236,17 @@ test('trainings: team reads, manager edits, member marks only self', () => {
   assert.equal(canWriteDoc(editor, K('trainings'), 't', ses, { ...ses, people: ['u_other', 'u_m'] }), false);
   assert.equal(canWriteDoc(admin, K('trainings'), 't', null, { ...mat, team: 'web' }), true);
 });
+
+test('builder pages: any team member reads and writes, outsiders do not', async () => {
+  const { validPage } = await import('../src/rules.js');
+  const page = { name: 'Събитие', sections: [] };
+  assert.equal(canReadDoc(designer, K('pages'), 'p1', page), true);
+  assert.equal(canWriteDoc(editor, K('pages'), 'p1', page, page), true);
+  assert.equal(canReadDoc(nobody, K('pages'), 'p1', page), false);
+  assert.equal(canWriteDoc(nobody, K('pages'), 'p1', null, page), false);
+  assert.equal(validPage(page), true);
+  assert.equal(validPage({ name: '', sections: [] }), false);
+  assert.equal(validPage({ name: 'x', sections: 'no' }), false);
+  assert.equal(validPage({ name: 'x', sections: [], domain: 'event.sofiasummit.bg' }), true);
+  assert.equal(validPage({ name: 'x', sections: [], domain: 'bad domain/' }), false);
+});

@@ -12,7 +12,7 @@ export function parsePath(path) {
 export function collectionKind(collection) {
   const segments = String(collection || '').split('/');
   if (!segments.every((segment) => SEGMENT.test(segment))) return null;
-  if (segments.length === 1 && ['clients', 'videos', 'shoots', 'members', 'depts', 'tasks', 'hrclients', 'schedules', 'trainings'].includes(segments[0])) return { kind: segments[0] };
+  if (segments.length === 1 && ['clients', 'videos', 'shoots', 'members', 'depts', 'tasks', 'hrclients', 'schedules', 'trainings', 'pages'].includes(segments[0])) return { kind: segments[0] };
   if (segments.length === 3 && segments[0] === 'time' && segments[2] === 'days') return { kind: 'time', owner: segments[1] };
   return null;
 }
@@ -62,6 +62,12 @@ const onlySelfMark = (userId, a, b) => {
   const sa = new Set(a.people || []), sb = new Set(b.people || []);
   return rest(a) === rest(b) && [...sa, ...sb].every((id) => id === userId || (sa.has(id) && sb.has(id)));
 };
+// Страница от билдъра (builder/): обща за всички с отдел. Пази се цялата като JSON.
+export function validPage(next) {
+  const name = String(next?.name || '').trim();
+  return name.length > 0 && name.length <= 120 && Array.isArray(next.sections) && next.sections.length <= 80
+    && (next.domain === undefined || /^$|^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(String(next.domain)));
+}
 const tracksTime = (user) => user.teams.some((team) => team !== 'hr' && team !== 'events');
 
 export function canReadDoc(user, kind, id, data) {
@@ -80,6 +86,7 @@ export function canReadDoc(user, kind, id, data) {
     case 'time': return kind.owner === user.id && tracksTime(user);
     case 'schedules': return user.teams.length > 0;
     case 'trainings': return user.teams.includes(docTeam(data));
+    case 'pages': return user.teams.length > 0;
     default: return false;
   }
 }
@@ -105,6 +112,7 @@ export function canWriteDoc(user, kind, id, oldData, newData) {
     case 'trainings':
       if ([oldData, newData].every((d) => !d || manages(user, d))) return true;
       return Boolean(oldData && newData && user.teams.includes(docTeam(oldData)) && onlySelfMark(user.id, oldData, newData));
+    case 'pages': return user.teams.length > 0;
     default: return false;
   }
 }

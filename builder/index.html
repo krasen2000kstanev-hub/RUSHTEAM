@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Билдър на екипа</title>
+<script src="../config.js"></script>
+<style>
+:root{--bg:#0e1512;--panel:#16201b;--line:#2a3a31;--ink:#e8f3ec;--muted:#9bb5a5;--acc:#2fb36b;--acc2:#7be0a6}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+header b{color:var(--acc2);margin-right:6px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:#22302a;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#04140b;font-weight:600}
+button.on{border-color:var(--acc);color:var(--acc2)}
+select,input,textarea{background:#0b110e;border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%}
+input[type=color]{padding:2px;height:34px}
+.sp{flex:1}
+main{flex:1;display:grid;grid-template-columns:210px minmax(0,1fr) 290px;min-height:0}
+aside{padding:12px;overflow:auto;border-right:1px solid var(--line);background:var(--panel)}
+aside.r{border-right:0;border-left:1px solid var(--line)}
+aside h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+aside h3:first-child{margin-top:0}
+.pal{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pal button{text-align:left}
+#stage{overflow:auto;padding:16px;display:flex;justify-content:center;background:#0a0f0c}
+#frame{border:0;background:#fff;width:100%;height:100%;min-height:600px;border-radius:8px}
+#frame.phone{width:375px;flex:none}
+label{display:block;margin:8px 0 2px;color:var(--muted);font-size:12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.muted{color:var(--muted)}
+textarea{min-height:70px;resize:vertical}
+textarea.code{min-height:220px;font:12px/1.4 ui-monospace,Menlo,monospace}
+.tip{font-size:12px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:8px;margin-top:10px}
+@media (max-width:900px){
+  body{height:auto;min-height:100vh}
+  main{grid-template-columns:1fr}
+  aside{border-right:0;border-bottom:1px solid var(--line)}
+  aside.r{border-left:0;border-top:1px solid var(--line)}
+  .pal{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  #stage{padding:8px;height:75vh}
+  #frame.phone{width:100%}
+}
+</style>
+</head>
+<body>
+<header>
+  <b>Билдър</b>
+  <select id="pages" aria-label="Страница" style="width:auto;max-width:180px"></select>
+  <button id="new">+ Нова</button>
+  <button id="ren">Преименувай</button>
+  <span class="sp"></span>
+  <button id="desk" class="on" aria-pressed="true">Компютър</button>
+  <button id="mob" aria-pressed="false">Телефон</button>
+  <button id="undo">↶ Назад</button>
+  <button id="prev">Преглед</button>
+  <span id="cloud" class="muted" style="font-size:12px"></span>
+  <button id="dl" class="pri">Изтегли HTML</button>
+</header>
+<div id="login" hidden style="position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-items:center;text-align:center;padding:20px">
+  <div><h2>Билдър на екипа</h2><p class="muted">Влез със същия Google акаунт като в Team Hub.</p><div id="gbtn" style="display:inline-block"></div><p id="login-note" class="muted"></p></div>
+</div>
+<main>
+  <aside>
+    <h3>Секции</h3>
+    <div class="pal">
+      <button data-sec="1">1 колона</button>
+      <button data-sec="2">2 колони</button>
+      <button data-sec="3">3 колони</button>
+    </div>
+    <h3>Елементи</h3>
+    <div class="pal">
+      <button data-el="h">Заглавие</button>
+      <button data-el="p">Текст</button>
+      <button data-el="btn">Бутон</button>
+      <button data-el="img">Снимка</button>
+      <button data-el="video">Видео</button>
+      <button data-el="space">Празно място</button>
+      <button data-el="html" style="grid-column:1/-1">&lt;/&gt; Собствен код</button>
+    </div>
+    <h3>Шаблони</h3>
+    <div class="pal"><button id="tpl" style="grid-column:1/-1">Страница за събитие</button></div>
+    <p class="tip">Цъкни елемент в страницата, за да го избереш. Текстовете се пишат направо върху страницата. Новите елементи отиват в избраната колона.</p>
+  </aside>
+  <div id="stage"><iframe id="frame" title="Страницата"></iframe></div>
+  <aside class="r" id="props"></aside>
+</main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KEY="team_builder_pages";
+
+/* ---------- Данни ---------- */
+const DEF={
+  h:{text:"Ново заглавие",size:42,color:"#0e1512",align:"center"},
+  p:{text:"Напиши текста тук.",size:18,color:"#333333",align:"center"},
+  btn:{text:"Запиши се",href:"#",bg:"#2fb36b",color:"#ffffff",align:"center"},
+  img:{src:"",alt:"",radius:12},
+  video:{url:""},
+  space:{h:40},
+  html:{code:"<div style=\"padding:24px;text-align:center\">Сложи тук кода от Claude или ChatGPT</div>"}
+};
+const NAMES={h:"Заглавие",p:"Текст",btn:"Бутон",img:"Снимка",video:"Видео",space:"Празно място",html:"Собствен код"};
+const FIELDS={
+  h:[["text","Текст","area"],["size","Размер (px)","num"],["color","Цвят","color"],["align","Подравняване","align"]],
+  p:[["text","Текст","area"],["size","Размер (px)","num"],["color","Цвят","color"],["align","Подравняване","align"]],
+  btn:[["text","Надпис","text"],["href","Линк (къде води)","text"],["bg","Цвят на бутона","color"],["color","Цвят на текста","color"],["align","Подравняване","align"]],
+  img:[["src","Адрес на снимката","text"],["upload","…или качи от компютъра","file"],["alt","Описание (за незрящи и Google)","text"],["radius","Заобляне (px)","num"]],
+  video:[["url","Линк: YouTube, Vimeo, Google Drive или .mp4","text"]],
+  space:[["h","Височина (px)","num"]],
+  html:[["code","HTML / CSS / JavaScript","code"]],
+  sec:[["bg","Фон","color"],["img","Снимка за фон (адрес)","text"],["pad","Отстояние горе/долу (px)","num"],["maxw","Максимална ширина (px)","num"]]
+};
+const newSec=n=>({id:uid(),bg:"#ffffff",img:"",pad:60,maxw:1100,cols:Array.from({length:n},()=>({id:uid(),els:[]}))});
+const newEl=t=>({id:uid(),t,...structuredClone(DEF[t])});
+const newPage=name=>({id:uid(),name,sections:[newSec(1)]});
+
+let store;try{store=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!store||!store.pages||!store.pages.length)store={cur:null,pages:[newPage("Първа страница")]};
+if(!store.pages.find(p=>p.id===store.cur))store.cur=store.pages[0].id;
+const page=()=>store.pages.find(p=>p.id===store.cur);
+let sel=null,hist=[];
+function save(){try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){alert("Паметта на браузъра е пълна. Ползвай снимки с адрес вместо качени файлове.")}cloudSoon();}
+
+/* ---------- Обща база (същият вход и API като Team Hub) ---------- */
+const CFG=window.TEAM_HUB_CONFIG||{},API=String(CFG.apiBase||"").replace(/\/+$/,""),TOKEN="team_hub_session";
+let token=null;try{token=localStorage.getItem(TOKEN)}catch(e){}
+const pushed={};// id на страница -> JSON при последния успешен запис
+const body=p=>JSON.stringify({name:p.name,sections:p.sections,...(p.domain!==undefined?{domain:p.domain}:{})});
+const status=t=>{$("#cloud").textContent=t};
+async function api(path,opt={}){
+  const r=await fetch(API+path,{method:opt.method||"GET",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:opt.body});
+  let out=null;try{out=await r.json()}catch(e){}
+  if(r.status===401){try{localStorage.removeItem(TOKEN)}catch(e){}token=null;login();throw new Error("Сесията изтече")}
+  if(!r.ok)throw Object.assign(new Error((out&&out.error)||r.status),{status:r.status});
+  return out;}
+let timer=0;
+function cloudSoon(){if(!token)return;clearTimeout(timer);status("Записва се…");timer=setTimeout(cloudPush,800);}
+async function cloudPush(){
+  try{
+    for(const p of store.pages){const b=body(p);if(pushed[p.id]===b)continue;
+      await api("/api/doc?path="+encodeURIComponent("pages/"+p.id),{method:"PUT",body:b});pushed[p.id]=b;}
+    status("Записано за екипа ✓");
+  }catch(e){status(e.status===409?"Колега е променил страницата – презареди.":e.status===413?"Страницата е твърде голяма – махни качените снимки.":"Не се записа: "+e.message);}}
+async function cloudLoad(){
+  status("Зареждане…");
+  const out=await api("/api/sync",{method:"POST",body:JSON.stringify({queries:[{collection:"pages"}]})});
+  const docs=(out.results[0]&&out.results[0].docs)||[];
+  if(docs.length){store.pages=docs.map(d=>({id:d.id,...d.data}));docs.forEach(d=>{pushed[d.id]=body({id:d.id,...d.data})});
+    if(!store.pages.find(p=>p.id===store.cur))store.cur=store.pages[0].id;hist=[];}
+  save();draw();}
+function login(){
+  const box=$("#login");box.hidden=false;
+  if(!API||!CFG.googleClientId){$("#login-note").textContent="Липсва config.js – работиш само на този компютър.";box.hidden=true;status("Само на този компютър");return;}
+  const go=()=>{google.accounts.id.initialize({client_id:CFG.googleClientId,auto_select:true,callback:async r=>{
+      $("#login-note").textContent="Влизане…";
+      try{const out=await api("/api/auth/google",{method:"POST",body:JSON.stringify({credential:r.credential})});token=out.token;localStorage.setItem(TOKEN,token);box.hidden=true;await cloudLoad();}
+      catch(e){$("#login-note").textContent="Входът не успя. "+e.message;}}});
+    google.accounts.id.renderButton($("#gbtn"),{theme:"filled_blue",size:"large",shape:"pill",locale:"bg"});};
+  if(window.google&&google.accounts)return go();
+  const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.onload=go;document.head.append(sc);}
+function commit(){hist.push(JSON.stringify(store));if(hist.length>60)hist.shift();}
+function change(fn){commit();fn();save();draw();}
+
+/* ---------- Намиране ---------- */
+function find(id){
+  for(const s of page().sections){if(s.id===id)return{kind:"sec",obj:s,list:page().sections};
+    for(const c of s.cols){if(c.id===id)return{kind:"col",obj:c,sec:s};
+      const i=c.els.findIndex(e=>e.id===id);if(i>=0)return{kind:"el",obj:c.els[i],list:c.els,col:c,sec:s};}}
+  return null;}
+function targetCol(){
+  const f=sel&&find(sel);
+  if(f&&f.kind==="col")return f.obj;
+  if(f&&f.kind==="sec")return f.obj.cols[0];
+  const ss=page().sections;if(!ss.length)ss.push(newSec(1));
+  return ss[ss.length-1].cols[0];}
+
+/* ---------- Изобразяване (едно място за редактора и за сваления файл) ---------- */
+function embed(u){u=String(u||"").trim();let m;
+  if((m=u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{11})/)))return"https://www.youtube-nocookie.com/embed/"+m[1];
+  if((m=u.match(/vimeo\.com\/(\d+)/)))return"https://player.vimeo.com/video/"+m[1];
+  if((m=u.match(/drive\.google\.com\/file\/d\/([\w-]+)/)))return"https://drive.google.com/file/d/"+m[1]+"/preview";
+  return null;}
+const safeHref=u=>/^(https?:|mailto:|#|\/)/i.test(String(u||"").trim())?String(u).trim():"#";
+const safeSrc=u=>/^(https?:|data:image\/)/i.test(String(u||"").trim())?String(u).trim():"";
+function elHTML(e,edit){
+  const ce=edit?' contenteditable="true" data-f="text"':"";
+  switch(e.t){
+    case"h":return`<h2 style="font-size:${+e.size||42}px;color:${esc(e.color)};text-align:${esc(e.align)}"${ce}>${esc(e.text)}</h2>`;
+    case"p":return`<p style="font-size:${+e.size||18}px;color:${esc(e.color)};text-align:${esc(e.align)};white-space:pre-wrap"${ce}>${esc(e.text)}</p>`;
+    case"btn":return`<div style="text-align:${esc(e.align)}"><a class="b" href="${esc(safeHref(e.href))}" style="background:${esc(e.bg)};color:${esc(e.color)}"${ce}>${esc(e.text)}</a></div>`;
+    case"img":{const s=safeSrc(e.src);return s?`<img src="${esc(s)}" alt="${esc(e.alt)}" style="border-radius:${+e.radius||0}px">`:(edit?`<div class="ph">Снимка – сложи адрес вдясно</div>`:"");}
+    case"video":{const src=embed(e.url);
+      if(src)return`<div class="vid"><iframe src="${esc(src)}" title="Видео" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+      if(/^https?:.*\.(mp4|webm|mov)(\?|$)/i.test(e.url||""))return`<video src="${esc(e.url)}" controls playsinline style="width:100%;border-radius:12px"></video>`;
+      return edit?`<div class="ph">Видео – сложи линк вдясно</div>`:"";}
+    case"space":return`<div style="height:${+e.h||0}px"></div>`;
+    case"html":return e.code||"";}
+  return"";}
+const BASE=`*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+h2,p{margin:0 0 16px}img{max-width:100%;display:block;margin:0 auto 16px}
+.sec{background-size:cover;background-position:center}.in{margin:0 auto;padding:0 20px;display:grid;gap:24px}
+.b{display:inline-block;padding:14px 28px;border-radius:999px;text-decoration:none;font-weight:600;margin-bottom:16px}
+.vid{position:relative;padding-top:56.25%;margin-bottom:16px}.vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px}
+@media (max-width:700px){.in{grid-template-columns:1fr!important}h2{font-size:min(1em,32px)!important}}`;
+const EDIT=`[data-id]{outline:1px dashed transparent;outline-offset:2px;cursor:pointer;min-height:24px}
+.col:empty::after{content:"Празна колона – добави елемент отляво";display:block;padding:24px;border:2px dashed #b9d8c5;border-radius:10px;text-align:center;color:#7a9a86;font:14px system-ui}
+[data-id]:hover{outline-color:#7be0a6}.sel{outline:2px solid #2fb36b!important}
+.ph{padding:28px;border:2px dashed #b9d8c5;border-radius:10px;text-align:center;color:#7a9a86;margin-bottom:16px}
+[contenteditable]:focus{outline:2px solid #2fb36b}`;
+function pageHTML(p,edit){
+  const body=p.sections.map(s=>{
+    const bi=safeSrc(s.img);
+    const bg=`background-color:${esc(s.bg)};${bi?`background-image:url('${esc(bi).replace(/'/g,"%27")}');`:""}padding:${+s.pad||0}px 0`;
+    const cols=s.cols.map(c=>`<div class="col"${edit?` data-id="${c.id}"`:""}>${c.els.map(e=>edit?`<div data-id="${e.id}">${elHTML(e,true)}</div>`:elHTML(e,false)).join("")}</div>`).join("");
+    return`<section class="sec"${edit?` data-id="${s.id}"`:""} style="${bg}"><div class="in" style="max-width:${+s.maxw||1100}px;grid-template-columns:repeat(${s.cols.length},minmax(0,1fr))">${cols}</div></section>`;}).join("\n");
+  return`<!DOCTYPE html><html lang="bg"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(p.name)}</title><style>${BASE}${edit?EDIT:""}</style></head><body>${body}</body></html>`;}
+
+/* ---------- Платното ---------- */
+const frame=$("#frame");
+function draw(){
+  const y=frame.contentWindow?frame.contentWindow.scrollY:0;
+  frame.onload=()=>{const d=frame.contentDocument;frame.contentWindow.scrollTo(0,y);
+    d.addEventListener("click",ev=>{if(ev.target.closest("a"))ev.preventDefault();const t=ev.target.closest("[data-id]");
+      if(t){sel=t.dataset.id;mark();props();}});
+    d.addEventListener("focusin",()=>commit());
+    d.addEventListener("input",ev=>{const t=ev.target.closest("[data-f]"),w=t&&t.closest("[data-id]");const f=w&&find(w.dataset.id);
+      if(f){f.obj.text=t.innerText;save();if(f.obj.id===sel)props(true);}});
+    mark();};
+  frame.srcdoc=pageHTML(page(),true);
+  pagesList();props();}
+function mark(){const d=frame.contentDocument;if(!d)return;
+  d.querySelectorAll(".sel").forEach(n=>n.classList.remove("sel"));
+  const n=sel&&d.querySelector(`[data-id="${sel}"]`);if(n)n.classList.add("sel");}
+
+/* ---------- Панел с настройки ---------- */
+function field([k,label,type],o,onSet){
+  const w=document.createElement("div"),lab=document.createElement("label");lab.textContent=label;w.append(lab);
+  let inp;
+  if(type==="align"){inp=document.createElement("select");[["left","Ляво"],["center","Център"],["right","Дясно"]].forEach(([v,t])=>inp.append(new Option(t,v)));inp.value=o[k];}
+  else if(type==="area"||type==="code"){inp=document.createElement("textarea");if(type==="code")inp.className="code";inp.value=o[k]??"";}
+  else if(type==="file"){inp=document.createElement("input");inp.type="file";inp.accept="image/*";
+    inp.onchange=()=>{const f=inp.files[0];if(!f)return;if(f.size>150e3&&!confirm("Снимката е "+(f.size/1e6).toFixed(1)+" MB – може да не се запише за екипа (лимит около 0,2 MB на страница). По-добре сложи адрес на снимка. Продължаваш ли?"))return;
+      const r=new FileReader();r.onload=()=>onSet("src",r.result);r.readAsDataURL(f);};}
+  else{inp=document.createElement("input");inp.type=type==="num"?"number":type==="color"?"color":"text";inp.value=o[k]??"";}
+  lab.htmlFor=inp.id="f-"+k;
+  if(type!=="file")inp.addEventListener("change",()=>onSet(k,type==="num"?+inp.value:inp.value));
+  w.append(inp);return w;}
+function btn(t,fn){const b=document.createElement("button");b.textContent=t;b.onclick=fn;return b;}
+function note(P,text,cls){const p=document.createElement("p");p.className=cls||"muted";p.textContent=text;P.append(p);}
+function props(onlyText){
+  const P=$("#props"),f=sel&&find(sel);
+  if(onlyText){const t=P.querySelector("#f-text");if(t&&f)t.value=f.obj.text;return;}
+  P.textContent="";
+  const h=document.createElement("h3");P.append(h);
+  if(!f){h.textContent="Нищо не е избрано";note(P,"Цъкни върху секция или елемент в страницата.");return;}
+  const set=(k,v)=>change(()=>{f.obj[k]=v;});
+  if(f.kind==="col"){h.textContent="Колона";note(P,"Добави елемент отляво – ще влезе тук.");
+    P.append(btn("Избери секцията",()=>{sel=f.sec.id;mark();props();}));return;}
+  if(f.kind==="sec"){h.textContent="Секция";FIELDS.sec.forEach(x=>P.append(field(x,f.obj,set)));
+    const lab=document.createElement("label");lab.textContent="Колони";P.append(lab);
+    const n=document.createElement("select");[1,2,3,4].forEach(i=>n.append(new Option(i+(i===1?" колона":" колони"),i)));n.value=f.obj.cols.length;
+    n.onchange=()=>change(()=>{const want=+n.value,c=f.obj.cols;while(c.length<want)c.push({id:uid(),els:[]});
+      while(c.length>want){const last=c.pop();c[c.length-1].els.push(...last.els);}});
+    P.append(n);}
+  else{h.textContent=NAMES[f.obj.t];FIELDS[f.obj.t].forEach(x=>P.append(field(x,f.obj,set)));
+    if(f.obj.t==="html")note(P,"Тук поставяш кода, който Claude или ChatGPT ти е дал. Скриптовете тръгват в „Преглед“ и в сваления файл.","tip");}
+  const r=document.createElement("div");r.className="row";const list=f.list;
+  r.append(btn("↑",()=>change(()=>{const i=list.indexOf(f.obj);if(i>0)list.splice(i-1,0,list.splice(i,1)[0]);})),
+    btn("↓",()=>change(()=>{const i=list.indexOf(f.obj);if(i<list.length-1)list.splice(i+1,0,list.splice(i,1)[0]);})),
+    btn("Дублирай",()=>change(()=>{const c=structuredClone(f.obj);c.id=uid();(c.cols||[]).forEach(x=>{x.id=uid();x.els.forEach(e=>e.id=uid());});list.splice(list.indexOf(f.obj)+1,0,c);sel=c.id;})),
+    btn("Изтрий",()=>{if(!confirm("Да изтрия ли "+(f.kind==="sec"?"цялата секция":"този елемент")+"? (Връща се с „Назад“.)"))return;change(()=>{list.splice(list.indexOf(f.obj),1);sel=null;});}));
+  P.append(r);}
+
+/* ---------- Страници ---------- */
+function pagesList(){const s=$("#pages");s.textContent="";store.pages.forEach(p=>s.append(new Option(p.name,p.id)));s.value=store.cur;}
+$("#pages").onchange=e=>{store.cur=e.target.value;sel=null;save();draw();};
+$("#new").onclick=()=>{const n=prompt("Име на новата страница:","Нова страница");if(!n||!n.trim())return;change(()=>{const p=newPage(n.trim());store.pages.push(p);store.cur=p.id;sel=null;});};
+$("#ren").onclick=()=>{const n=prompt("Ново име:",page().name);if(n&&n.trim())change(()=>{page().name=n.trim();});};
+
+/* ---------- Палитра ---------- */
+document.querySelectorAll("[data-sec]").forEach(b=>b.onclick=()=>change(()=>{const s=newSec(+b.dataset.sec),ss=page().sections,f=sel&&find(sel);
+  const i=f?ss.indexOf(f.sec||f.obj):-1;ss.splice(i>=0?i+1:ss.length,0,s);sel=s.cols[0].id;}));
+document.querySelectorAll("[data-el]").forEach(b=>b.onclick=()=>change(()=>{const e=newEl(b.dataset.el),f=sel&&find(sel);
+  if(f&&f.kind==="el")f.list.splice(f.list.indexOf(f.obj)+1,0,e);else targetCol().els.push(e);sel=e.id;}));
+
+/* ---------- Горна лента ---------- */
+$("#undo").onclick=()=>{const prev=hist.pop();if(!prev)return;store=JSON.parse(prev);save();sel=null;draw();};
+function view(phone){frame.classList.toggle("phone",phone);$("#mob").classList.toggle("on",phone);$("#desk").classList.toggle("on",!phone);
+  $("#mob").setAttribute("aria-pressed",phone);$("#desk").setAttribute("aria-pressed",!phone);}
+$("#desk").onclick=()=>view(false);$("#mob").onclick=()=>view(true);
+const blob=()=>new Blob([pageHTML(page(),false)],{type:"text/html;charset=utf-8"});
+$("#prev").onclick=()=>window.open(URL.createObjectURL(blob()),"_blank");
+$("#dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob());
+  a.download=((page().name||"").replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").toLowerCase()||"page")+".html";a.click();};
+
+/* ---------- Шаблон ---------- */
+$("#tpl").onclick=()=>change(()=>{const hero=newSec(1);hero.bg="#0e1512";hero.pad=90;
+    hero.cols[0].els=[{...newEl("p"),text:"BULGARIAN HR NETWORK",size:14,color:"#7be0a6"},{...newEl("h"),text:"Името на събитието",size:52,color:"#ffffff"},
+      {...newEl("p"),text:"Дата · Sofia Summit Center",color:"#cfe6d8"},{...newEl("btn"),text:"Запиши се безплатно"}];
+    const why=newSec(3);why.bg="#f3faf6";
+    why.cols.forEach((c,i)=>c.els=[{...newEl("h"),text:["Какво ще научиш","Кой говори","Защо да дойдеш"][i],size:24},{...newEl("p"),text:"Кратко описание.",size:16}]);
+    const vid=newSec(1);vid.cols[0].els=[{...newEl("h"),text:"Виж как беше миналия път",size:32},newEl("video")];
+    const end=newSec(1);end.bg="#2fb36b";end.cols[0].els=[{...newEl("h"),text:"Местата са ограничени",color:"#04140b",size:34},{...newEl("btn"),text:"Запази място",bg:"#0e1512"}];
+    const p={id:uid(),name:"Събитие (шаблон)",sections:[hero,why,vid,end]};store.pages.push(p);store.cur=p.id;sel=null;});
+
+document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.key==="z"&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$("#undo").click();}});
+draw();
+if(token)cloudLoad().catch(e=>status("Не се зареди: "+e.message));else login();
+</script>
+</body>
+</html>
