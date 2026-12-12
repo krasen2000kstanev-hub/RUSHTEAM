@@ -58,11 +58,24 @@ textarea.code{min-height:220px;font:12px/1.4 ui-monospace,Menlo,monospace}
   <button id="undo">↶ Назад</button>
   <button id="prev">Преглед</button>
   <span id="cloud" class="muted" style="font-size:12px"></span>
-  <button id="dl" class="pri">Изтегли HTML</button>
+  <button id="dl">Изтегли HTML</button>
+  <button id="pub" class="pri">Публикувай</button>
 </header>
 <div id="login" hidden style="position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-items:center;text-align:center;padding:20px">
   <div><h2>Билдър на екипа</h2><p class="muted">Влез със същия Google акаунт като в Team Hub.</p><div id="gbtn" style="display:inline-block"></div><p id="login-note" class="muted"></p></div>
 </div>
+<dialog id="pubd" style="background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:520px;width:calc(100% - 24px)">
+  <form method="dialog" id="pubf">
+    <h3 style="margin-top:0">Публикуване в интернет</h3>
+    <label><input type="radio" name="kind" value="sub" checked style="width:auto"> Наш адрес (безплатно)</label>
+    <div id="subrow" style="display:flex;align-items:center;gap:6px"><input id="subname" placeholder="ime-na-sabitieto" pattern="[a-z0-9-]+" autocomplete="off"><span class="muted" id="subbase"></span></div>
+    <label><input type="radio" name="kind" value="own" style="width:auto"> Собствен домейн</label>
+    <input id="owndom" placeholder="www.klient.bg" autocomplete="off">
+    <p class="tip">Собствен домейн: купува се от доставчик (напр. SuperHosting, Namecheap). След „Публикувай“ ще видиш 1–2 записа за DNS – добавят се при доставчика. За голия домейн (klient.bg без www) доставчикът трябва да поддържа ALIAS/ANAME.</p>
+    <div id="pubout" aria-live="polite"></div>
+    <div class="row"><button value="cancel" formnovalidate>Затвори</button><span class="sp"></span><button type="button" id="pubcheck" hidden>Провери пак</button><button type="button" id="pubgo" class="pri">Публикувай</button></div>
+  </form>
+</dialog>
 <main>
   <aside>
     <h3>Секции</h3>
@@ -311,6 +324,37 @@ $("#tpl").onclick=()=>change(()=>{const hero=newSec(1);hero.bg="#0e1512";hero.pa
 
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.key==="z"&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$("#undo").click();}});
 draw();
+/* ---------- Публикуване (AWS: S3 + CloudFront) ---------- */
+const SB=String(CFG.sitesDomain||"");
+$("#subbase").textContent=SB?"."+SB:"(нашият домейн още не е настроен)";
+const pubKind=()=>$("#pubf").kind.value;
+const pubDomain=()=>pubKind()==="sub"?$("#subname").value.trim().toLowerCase():$("#owndom").value.trim().toLowerCase();
+function pubShow(o){
+  const out=$("#pubout");out.textContent="";
+  const p=(t,cls)=>{const e=document.createElement("p");e.textContent=t;if(cls)e.className=cls;out.append(e);return e;};
+  if(o.ready){const e=p("Сайтът е на живо: ");const a=document.createElement("a");a.href=o.url;a.target="_blank";a.rel="noopener";a.textContent=o.url;a.style.color="var(--acc2)";e.append(a);
+    if(!o.own)p("Промените се виждат до около минута след ново „Публикувай“.","muted");}
+  else p("Почти готово: добави тези записи при доставчика на домейна, после натисни „Провери пак“ (проверката отнема от няколко минути до час).");
+  (o.records||[]).forEach(r=>{const e=p("");e.style.cssText="font:12px ui-monospace,Menlo,monospace;background:#0b110e;padding:8px;border-radius:8px;word-break:break-all";e.textContent=r.why+":\nТип: "+r.type+"\nИме: "+r.name+"\nСтойност: "+r.value;e.style.whiteSpace="pre-wrap";});
+  if(o.own&&!o.ready&&!(o.records||[]).length)p("Сертификатът се подготвя – натисни „Провери пак“ след минута.","muted");
+  $("#pubcheck").hidden=o.ready;}
+async function pub(check){
+  const d=pubDomain();if(!d){$("#pubout").textContent="Напиши адрес.";return;}
+  if(!token){login();return;}
+  $("#pubout").textContent=check?"Проверявам…":"Публикувам…";
+  try{
+    await cloudPush();// страницата трябва да е в базата преди публикуване
+    const o=check?await api("/api/sites?domain="+encodeURIComponent(d))
+                 :await api("/api/sites",{method:"POST",body:JSON.stringify({pageId:page().id,domain:d,html:pageHTML(page(),false)})});
+    if(page().domain!==o.domain)change(()=>{page().domain=o.domain;});
+    pubShow(o);
+  }catch(e){$("#pubout").textContent="Не стана: "+e.message;}}
+$("#pub").onclick=()=>{const d=page().domain||"";
+  if(SB&&d.endsWith("."+SB)){$("#pubf").kind.value="sub";$("#subname").value=d.slice(0,-SB.length-1);}else if(d){$("#pubf").kind.value="own";$("#owndom").value=d;}
+  else if(!SB)$("#pubf").kind.value="own";
+  $("#pubout").textContent=d?"Сегашен адрес: https://"+d+"/":"";$("#pubcheck").hidden=true;$("#pubd").showModal();};
+$("#pubgo").onclick=()=>pub(false);
+$("#pubcheck").onclick=()=>pub(true);
 if(token)cloudLoad().catch(e=>status("Не се зареди: "+e.message));else login();
 </script>
 </body>

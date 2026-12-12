@@ -1,8 +1,9 @@
 import { verifyGoogleIdToken, signSession, verifySession } from './auth.js';
-import { ALL_TEAMS, parsePath, collectionKind, normalizeTeams, canReadDoc, canWriteDoc, canReadSheets, canWriteSheets, matchesWhere, deepMerge, isFounder, auditChanges, canBeAssigned, ownersToCheck, videoTeam, validSchedule, validTraining, validPage } from './rules.js';
+import { ALL_TEAMS, parsePath, collectionKind, normalizeTeams, canReadDoc, canWriteDoc, canReadSheets, canWriteSheets, matchesWhere, deepMerge, isFounder, auditChanges, canBeAssigned, ownersToCheck, videoTeam, validSchedule, validTraining, validPage, siteDomain } from './rules.js';
 import { appendSheetRow, readHrSummary } from './sheets.js';
 import { createUser, deleteDoc, findUser, getDoc, getUser, listAudit, listDocs, listUsers, putAudit, putDoc, updateUser } from './store.js';
 import { enqueueNotification } from './notify.js';
+import { uploadSite, requestCert, certState, createDistribution } from './sites.js';
 import { handleMcp } from './mcp.js';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -180,6 +181,38 @@ async function callDoc(user, method, docPath, body) {
   return handleDoc(new Request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) }), user, url);
 }
 
+// Публикуване от билдъра. POST {pageId, domain, html} качва; GET ?domain= само проверява докъде е собственият домейн.
+// Един адрес = една страница: записът sites/<домейн> пази коя страница го държи (без изтриване тук).
+async function publishSite(request, user, url) {
+  if (!user.teams.length && !isFounder(user)) throw new HttpError(403, 'permission_denied', 'Not allowed');
+  const post = request.method === 'POST'; const body = post ? await readJson(request) : {};
+  const parsed = siteDomain(post ? body.domain : url.searchParams.get('domain'), env().SITES_DOMAIN);
+  if (!parsed) throw new HttpError(400, 'invalid_argument', 'Невалиден или запазен адрес');
+  const { domain, own } = parsed;
+  if (!own && !env().SITES_DOMAIN) throw new HttpError(400, 'invalid_argument', 'Нашият домейн за сайтове още не е настроен');
+  let site = (await getDoc(env(), 'sites', domain))?.data;
+  if (post) {
+    const pageId = String(body.pageId || ''); const html = String(body.html || '');
+    if (!parsePath(`pages/${pageId}`) || !(await getDoc(env(), 'pages', pageId))) throw new HttpError(400, 'invalid_argument', 'Първо запази страницата');
+    if (site && site.pageId !== pageId) throw new HttpError(409, 'conflict', 'Адресът вече се ползва от друга страница');
+    if (!html.trim()) throw new HttpError(400, 'invalid_argument', 'Празна страница');
+    await uploadSite(env(), domain, html);
+    site = { ...site, pageId, own, publishedAt: new Date().toISOString(), publishedBy: user.id };
+    await audit(user, 'published', 'sites', domain);
+  } else if (!site) throw new HttpError(404, 'invalid_argument', 'Този адрес не е публикуван');
+  const out = { domain, url: `https://${domain}/`, own, ready: !own, records: [] };
+  if (own) {
+    if (!site.certArn) site.certArn = await requestCert(domain);
+    const cert = await certState(site.certArn);
+    if (cert.status === 'ISSUED' && !site.distId) Object.assign(site, await createDistribution(env(), domain, site.certArn).then(({ id, target }) => ({ distId: id, target })));
+    if (cert.record && cert.status !== 'ISSUED') out.records.push({ why: 'Проверка, че домейнът е ваш', ...cert.record });
+    if (site.target) out.records.push({ why: 'Насочва домейна към сайта', name: domain, type: 'CNAME', value: site.target });
+    out.ready = Boolean(site.distId); out.cert = cert.status;
+  }
+  await putDoc(env(), 'sites', domain, site, user.id, ((await getDoc(env(), 'sites', domain))?.version || 0) + 1);
+  return out;
+}
+
 async function route(request) {
   const url = new URL(request.url); const path = url.pathname.replace(/\/+$/, '') || '/'; const method = request.method;
   if (path === '/api/health') return { ok: true, service: 'team-hub-api' };
@@ -212,6 +245,7 @@ async function route(request) {
   if (path === '/api/users' && method === 'GET') { const rows = (await listUsers(env())).map(toUser).filter((row) => row.active); const visible = rows.filter((row) => isFounder(user) || row.id === user.id || row.teams.length > 0); return { users: visible.map((row) => ({ id: row.id, name: row.name, picture: row.picture, ...(isFounder(user) ? { email: row.email } : {}) })) }; }
   if (path === '/api/sync' && method === 'POST') { const body = await readJson(request); const queries = Array.isArray(body.queries) ? body.queries : []; if (queries.length > MAX_SYNC_QUERIES) throw new HttpError(400, 'resource_exhausted', 'Too many queries'); const results = []; for (const query of queries) { try { const docs = await listCollection(user, String(query.collection || ''), Array.isArray(query.where) ? query.where : []); const hash = createHash('sha1').update(JSON.stringify(docs)).digest('base64'); results.push(query.hash === hash ? { hash, same: true } : { docs, hash }); } catch (error) { results.push({ error: error.code || 'invalid_argument' }); } } return { results, user: publicUser(user) }; }
   if (path === '/api/doc') return handleDoc(request, user, url);
+  if (path === '/api/sites' && (method === 'POST' || method === 'GET')) return publishSite(request, user, url);
   const sheetRow = path.match(/^\/api\/sheets\/([A-Za-z0-9_-]{5,120})\/rows$/);
   if (sheetRow && method === 'POST') { if (!canWriteSheets(user)) throw new HttpError(403, 'not_in_manifest', 'Not allowed'); const allowed = Object.values(await hrSheets()); if (!allowed.includes(sheetRow[1])) throw new HttpError(404, 'tool_error', 'Unknown sheet'); const body = await readJson(request); if (!plainObject(body)) throw new HttpError(400, 'invalid_argument', 'Row must be an object'); try { await appendSheetRow(sheetRow[1], body, env()); await audit(user, 'created', 'sheet-row', sheetRow[1], null, body); return { ok: true }; } catch (error) { if (error.status === 403 || error.status === 404) throw new HttpError(502, 'tool_error', 'Таблицата не позволява запис от сервизния акаунт'); throw new HttpError(502, 'server_unavailable', 'Google Sheets is unavailable'); } }
   throw new HttpError(404, 'invalid_argument', 'Not found');

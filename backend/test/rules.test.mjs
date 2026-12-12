@@ -250,3 +250,16 @@ test('builder pages: any team member reads and writes, outsiders do not', async 
   assert.equal(validPage({ name: 'x', sections: [], domain: 'event.sofiasummit.bg' }), true);
   assert.equal(validPage({ name: 'x', sections: [], domain: 'bad domain/' }), false);
 });
+
+test('builder publish address: our subdomain or client domain', async () => {
+  const { siteDomain } = await import('../src/rules.js');
+  const B = 'sofiasummit.bg';
+  assert.deepEqual(siteDomain('konferencia', B), { domain: 'konferencia.sofiasummit.bg', own: false });
+  assert.deepEqual(siteDomain('Konferencia.SofiaSummit.bg', B), { domain: 'konferencia.sofiasummit.bg', own: false });
+  assert.deepEqual(siteDomain('https://www.klient.bg/', B), { domain: 'www.klient.bg', own: true });
+  assert.equal(siteDomain('www', B), null);            // запазено
+  assert.equal(siteDomain('sofiasummit.bg', B), null); // самият наш домейн
+  assert.equal(siteDomain('a.b.sofiasummit.bg', B), null);
+  assert.equal(siteDomain('bad domain', B), null);
+  assert.equal(siteDomain('ime', ''), null);           // без наш домейн – само собствени
+});

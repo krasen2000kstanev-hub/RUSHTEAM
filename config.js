@@ -6,6 +6,8 @@ window.TEAM_HUB_CONFIG = {
   googleClientId: "1091736019816-sj7dgpjger0l1l8avjrd2h14ocjjj12f.apps.googleusercontent.com",
   // На колко секунди страницата проверява за промени от колегите.
   pollSeconds: 15,
+  // Нашият домейн за сайтове от билдъра (ime.<домейн>). Същият като SAM параметъра SitesDomain. Празно = само собствени домейни.
+  sitesDomain: "",
   // Google таблиците на раздел „Подбор“. Същите ID-та трябва да са и в backend/wrangler.toml (HR_SHEET_IDS).
   sheets: {
     track: "1OcLHccAgxivh4O5Gc1GS0fYRACNpMzCtGUqqrV0HkdE",

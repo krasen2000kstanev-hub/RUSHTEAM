@@ -32,6 +32,17 @@ Parameters:
     Type: String
     NoEcho: true
     Default: '{}'
+  # Сайтове от билдъра: нашият домейн за поддомейни (напр. sofiasummit.bg → ime.sofiasummit.bg)
+  # и ARN на сертификат *.<домейн> в us-east-1. Празни = само собствени домейни на клиенти.
+  SitesDomain:
+    Type: String
+    Default: ''
+  SitesCertArn:
+    Type: String
+    Default: ''
+
+Conditions:
+  HasSitesDomain: !And [!Not [!Equals [!Ref SitesDomain, '']], !Not [!Equals [!Ref SitesCertArn, '']]]
 
 Globals:
   Function:
@@ -71,7 +82,16 @@ Resources:
         Variables:
           NOTIFIER_FUNCTION_NAME: !Ref NotificationFunction
           AUDIT_TABLE: !Ref AuditTable
+          SITES_BUCKET: !Ref SitesBucket
+          SITES_OAC_ID: !GetAtt SitesOAC.Id
+          SITES_DOMAIN: !Ref SitesDomain
       Policies:
+        - S3WritePolicy:
+            BucketName: !Ref SitesBucket
+        - Statement:
+            - Effect: Allow
+              Action: [acm:RequestCertificate, acm:DescribeCertificate, cloudfront:CreateDistribution]
+              Resource: '*'
         - DynamoDBCrudPolicy:
             TableName: !Ref TeamHubTable
         - DynamoDBCrudPolicy:
@@ -223,7 +243,84 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
+  # ---------- Сайтове от билдъра ----------
+  SitesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      VersioningConfiguration: { Status: Enabled }
+
+  SitesOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub ${AWS::StackName}-sites
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # Само CloudFront дистрибуции от този акаунт четат кофата (и общата, и тези за собствени домейни).
+  SitesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SitesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${SitesBucket.Arn}/*
+            Condition:
+              StringLike: { 'AWS:SourceArn': !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/*' }
+
+  # ime.<домейн>/x → файл ime.<домейн>/x в кофата.
+  SitesHostFunction:
+    Type: AWS::CloudFront::Function
+    Condition: HasSitesDomain
+    Properties:
+      Name: !Sub ${AWS::StackName}-sites-host
+      AutoPublish: true
+      FunctionConfig: { Comment: Host to folder, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var r = event.request, u = r.uri;
+          if (u.endsWith('/')) u += 'index.html';
+          r.uri = '/' + r.headers.host.value.toLowerCase() + u;
+          return r;
+        }
+
+  SitesDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: HasSitesDomain
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Builder sites (subdomains)
+        PriceClass: PriceClass_100
+        Aliases: [!Sub '*.${SitesDomain}']
+        ViewerCertificate: { AcmCertificateArn: !Ref SitesCertArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+        Origins:
+          - Id: sites
+            DomainName: !GetAtt SitesBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SitesOAC.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+        DefaultCacheBehavior:
+          TargetOriginId: sites
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          Compress: true
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SitesHostFunction.FunctionMetadata.FunctionARN
+
 Outputs:
+  SitesDnsTarget:
+    Condition: HasSitesDomain
+    Description: 'DNS: *.<SitesDomain> CNAME към този адрес'
+    Value: !GetAtt SitesDistribution.DomainName
   ApiUrl:
     Description: API Gateway URL
     Value: !Sub https://${TeamHubApi}.execute-api.${AWS::Region}.amazonaws.com

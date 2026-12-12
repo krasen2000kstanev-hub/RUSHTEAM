@@ -172,3 +172,19 @@ export function auditChanges(before, after, max = 400) {
   return out;
 }
 
+
+// Адрес за публикуване от билдъра. „ime“ → ime.<нашият домейн>; „ime.<нашият домейн>“ → наш поддомейн;
+// всичко друго (www.klient.bg) е собствен домейн на клиента. Връща null при невалиден или запазен адрес.
+const RESERVED = ['www', 'mail', 'api', 'admin', 'team', 'hub', 'ftp', 'cpanel', 'webmail'];
+export function siteDomain(input, base) {
+  base = String(base || '').toLowerCase();
+  let d = String(input || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/\.$/, '');
+  if (base && /^[a-z0-9-]+$/.test(d)) d = `${d}.${base}`;
+  if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d)) return null;
+  if (base && (d === base || d.endsWith(`.${base}`))) {
+    const label = d.slice(0, -base.length - 1);
+    if (!label || label.includes('.') || RESERVED.includes(label)) return null;
+    return { domain: d, own: false };
+  }
+  return { domain: d, own: true };
+}
