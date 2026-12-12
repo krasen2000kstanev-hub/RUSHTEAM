@@ -44,11 +44,23 @@
 ```powershell
 cd backend; sam build --template-file template.yaml
 sam package --template-file .aws-sam/build/template.yaml --resolve-s3 --region eu-central-1 --output-template-file $env:TEMP\th.yaml
-$p = 'SesFromEmail','AllowedOrigins','ReportRecipients','GoogleServiceAccountJson','GoogleClientId','HrSheetIds','SessionSecret','HourlyRatesJson','FrontendUrl','AdminEmails' | % { "ParameterKey=$_,UsePreviousValue=true" }
+$p = 'SesFromEmail','AllowedOrigins','ReportRecipients','GoogleServiceAccountJson','GoogleClientId','HrSheetIds','SessionSecret','HourlyRatesJson','FrontendUrl','AdminEmails','SitesDomain','SitesCertArn' | % { "ParameterKey=$_,UsePreviousValue=true" }
 aws cloudformation create-change-set --stack-name team-hub --region eu-central-1 --change-set-name manual-$(Get-Date -f yyyyMMddHHmm) --template-body file://$env:TEMP\th.yaml --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --parameters $p
 ```
 
 Прегледайте change set-а в AWS конзолата (никакво `Replacement: True` за таблиците) и го изпълнете.
+
+## Билдър на страници (`builder/`)
+
+Отделна страница на адрес `…/RUSHTEAM/builder/`: същият вход с Google, страниците са в колекция `pages` (виждат ги всички с отдел).
+„Публикувай“ качва готовия HTML в кофата `SitesBucket` (S3) и CloudFront го показва с https (`backend/src/sites.js`, маршрут `/api/sites`).
+
+- **Наш поддомейн** `ime.sofiasummit.bg`: една обща CloudFront дистрибуция за `*.sofiasummit.bg`. Еднократно:
+  1. Сертификат в ACM, регион **us-east-1**, за `*.sofiasummit.bg` (DNS проверка – записът се добавя в DNS на домейна).
+  2. Параметри на stack-а: `SitesDomain=sofiasummit.bg`, `SitesCertArn=<ARN на сертификата>` (ръчно качване по-горе, с тези два ключа със стойности вместо `UsePreviousValue`). После GitHub Actions ги пази.
+  3. DNS: `*` CNAME → изхода `SitesDnsTarget` на stack-а. Съществуващите записи (`www`, `mail`…) имат предимство пред `*`.
+  `sitesDomain` в `config.js` трябва да е същият домейн.
+- **Собствен домейн на клиент:** API-то поръчва сертификат и създава отделна CloudFront дистрибуция; билдърът показва DNS записите за доставчика на клиента. Без параметри – работи веднага след качване.
 
 ## Пускане за първи път
 
